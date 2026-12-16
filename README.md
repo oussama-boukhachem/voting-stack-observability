@@ -6,6 +6,18 @@ A multi-container voting app with a monitoring stack running next to it: Prometh
 
 The app itself is Docker's [example-voting-app](https://github.com/dockersamples/example-voting-app) — a Flask frontend, a Node.js results page and a .NET worker that moves votes from Redis into PostgreSQL. I kept the app code as it was and changed what was needed to run it properly: credentials come from env vars, containers run as non-root, and everything is wired into a local-only compose stack.
 
+**Stack:** Docker · Docker Compose · Grafana · Prometheus · Loki · Promtail · cAdvisor · node-exporter · PostgreSQL · Redis · Python (Flask) · Node.js · .NET
+
+![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)
+![Grafana](https://img.shields.io/badge/Grafana-F46800?style=flat-square&logo=grafana&logoColor=white)
+![Prometheus](https://img.shields.io/badge/Prometheus-E6522C?style=flat-square&logo=prometheus&logoColor=white)
+![Loki](https://img.shields.io/badge/Loki-F5A800?style=flat-square&logo=grafana&logoColor=black)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-DC382D?style=flat-square&logo=redis&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white)
+![.NET](https://img.shields.io/badge/.NET-512BD4?style=flat-square&logo=dotnet&logoColor=white)
+
 ![Grafana overview dashboard](assets/screenshots/grafana-overview.png)
 
 ## Stack
