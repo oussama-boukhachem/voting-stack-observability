@@ -34,6 +34,8 @@ Three Docker networks:
 
 A vote goes: `vote` pushes it to the Redis list `votes` → `worker` pops it and inserts/updates it in Postgres → `result` polls the table every second and pushes the counts over Socket.IO.
 
+<img src="assets/screenshots/architecture.jpg" alt="Hand-drawn architecture diagram" width="700">
+
 Prometheus scrapes cAdvisor, node-exporter, Loki and itself every 15s. Promtail reads container stdout/stderr through the Docker socket and log directory (both mounted read-only) and pushes to Loki. Grafana has both datasources provisioned, so there is nothing to set up manually.
 
 ## Run it
