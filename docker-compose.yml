@@ -1,0 +1,182 @@
+# Voting app (dockersamples/example-voting-app) + Prometheus/Grafana/Loki.
+# Start: docker compose up -d --build      Stop: docker compose down
+# Every host port is bound to 127.0.0.1 only - nothing is reachable from the LAN.
+
+name: voting-stack
+
+services:
+  # ---------------- Application ----------------
+  vote:
+    build: ./vote            # production Dockerfile (no dev server / source mount)
+    image: voting-vote:local
+    environment:
+      OPTION_A: Cats
+      OPTION_B: Dogs
+    ports:
+      - "127.0.0.1:8080:80"  # local access only
+    networks: [front-tier, back-tier]
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost/', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+
+  result:
+    build: ./result
+    image: voting-result:local
+    environment:
+      # Credentials come from .env (see .env.example), never hardcoded
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD missing in .env}@db:5432/${POSTGRES_DB:-postgres}
+    ports:
+      - "127.0.0.1:8081:80"  # local access only
+    networks: [front-tier, back-tier]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+
+  worker:
+    build: ./worker
+    image: voting-worker:local
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD missing in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      REDIS_HOST: redis
+    networks: [back-tier]    # talks to redis/db only, no published ports
+    depends_on:
+      redis:
+        condition: service_healthy
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]  # queue only, no persistence needed
+    networks: [back-tier]    # no published ports
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD missing in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    networks: [back-tier]    # back-tier is internal:true -> unreachable from outside Docker
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # ---------------- Observability ----------------
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"  # local access only
+    networks: [monitoring]
+    depends_on: [cadvisor, node-exporter]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?GRAFANA_PASSWORD missing in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"  # local access only
+    networks: [monitoring]
+    depends_on: [prometheus, loki]
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:3.2.0
+    command: ["-config.file=/etc/loki/loki-config.yml"]
+    volumes:
+      - ./monitoring/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki-data:/loki
+    ports:
+      - "127.0.0.1:3100:3100"  # local access only
+    networks: [monitoring]
+    restart: unless-stopped
+
+  promtail:
+    image: grafana/promtail:3.2.0
+    command: ["-config.file=/etc/promtail/promtail-config.yml"]
+    volumes:
+      - ./monitoring/promtail/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro   # discover containers (read-only)
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro  # container log files
+    networks: [monitoring]
+    depends_on: [loki]
+    restart: unless-stopped
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.55.1
+    privileged: true         # needs host cgroup/fs visibility for container metrics
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    networks: [monitoring]   # scraped by Prometheus over the network, no host port
+    restart: unless-stopped
+
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    command: ["--path.rootfs=/host"]
+    volumes:
+      - /:/host:ro,rslave    # read-only view of the host for CPU/RAM/disk metrics
+    networks: [monitoring]   # scraped by Prometheus over the network, no host port
+    restart: unless-stopped
+
+networks:
+  front-tier: {}             # app web entry (vote, result)
+  back-tier:
+    internal: true           # no internet/LAN route; db + redis live only here
+  monitoring: {}             # observability stack + scrapers
+
+volumes:
+  db-data:
+  prometheus-data:
+  grafana-data:
+  loki-data:
