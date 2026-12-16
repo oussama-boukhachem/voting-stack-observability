@@ -98,7 +98,9 @@ All three are provisioned from JSON in `monitoring/grafana/dashboards/`, under t
 
 Quick screen recording of the database container: connecting with `psql`, checking the `votes` table and querying the counts.
 
-[Watch the video](assets/video/postgres-demo.mp4)
+![Postgres demo](assets/video/postgres-demo.gif)
+
+[Watch the full quality MP4](assets/video/postgres-demo.mp4)
 
 ## Layout
 
